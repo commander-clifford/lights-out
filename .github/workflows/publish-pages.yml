@@ -1,0 +1,62 @@
+name: Publish Lights Out Pages
+
+on:
+  push:
+    branches:
+      - master
+      - release/v2-rebuild
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the updated branch
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install and build
+        run: |
+          npm ci
+          if [ "$GITHUB_REF_NAME" = "release/v2-rebuild" ]; then
+            PAGES_TARGET=development npm run build
+          else
+            npm run build
+          fi
+
+      - name: Check out the Pages site
+        uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+          path: pages
+
+      - name: Copy the correct site section
+        run: |
+          if [ "$GITHUB_REF_NAME" = "release/v2-rebuild" ]; then
+            target="pages/development"
+            rm -rf "$target"
+          else
+            target="pages"
+            find "$target" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          fi
+          mkdir -p "$target"
+          cp -R dist/. "$target/"
+          if [ "$GITHUB_REF_NAME" != "release/v2-rebuild" ] && [ -f CNAME ]; then
+            cp CNAME pages/CNAME
+          fi
+
+      - name: Publish the Pages site
+        working-directory: pages
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add --all
+          git diff --cached --quiet || git commit -m "Publish $GITHUB_REF_NAME"
+          git push
