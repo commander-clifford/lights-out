@@ -51,6 +51,7 @@ body{background:radial-gradient(circle at 50% 0,#514073 0,#271d36 34%,#151019 74
 .readout-value{color:var(--display-text)}
 /* The display is built from seven physical bars, not from a font fallback. */
 .readout>div{display:grid;grid-template-rows:auto auto;align-items:center;justify-items:center;gap:clamp(6px,1.35vw,10px)}
+.readout>div>span{color:#f4e6a8;opacity:.62;text-shadow:none}
 .segment-display{display:inline-flex!important;align-items:center;justify-content:center;gap:clamp(2px,.55vw,5px);height:clamp(22px,4.7vw,32px);line-height:1;text-shadow:none}
 .segment-digit{position:relative;display:block;width:clamp(12px,2.55vw,18px);height:100%}
 .segment{position:absolute;display:block;border-radius:999px;background:color-mix(in srgb,var(--display-text) 13%,var(--display));box-shadow:inset 0 0 1px #0009;opacity:.88}
