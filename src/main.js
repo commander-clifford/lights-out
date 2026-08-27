@@ -19,6 +19,40 @@ let demoTimer;
 let hintTimer;
 let lightTimer;
 const formatTime = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+// A physical seven-segment readout: values are digits and punctuation only.
+// Labels live below the display, never inside the digit modules.
+const SEGMENT_MAP = {
+  '0': 'ab cdef'.replace(/\s/g, ''), '1': 'bc', '2': 'abdeg', '3': 'abcdg',
+  '4': 'bcfg', '5': 'acdfg', '6': 'acdefg', '7': 'abc', '8': 'abcdefg',
+  '9': 'abcdfg', '-': 'g'
+};
+const SEGMENT_NAMES = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
+function createSegmentDisplay(value, { idle = false, time = false } = {}) {
+  const display = document.createElement('strong');
+  display.className = `readout-value segment-display${idle ? ' is-idle' : ''}`;
+  display.setAttribute('aria-label', String(value));
+  if (time) display.dataset.time = 'true';
+  for (const character of String(value)) {
+    if (character === ':') {
+      const colon = document.createElement('span');
+      colon.className = 'segment-colon';
+      colon.setAttribute('aria-hidden', 'true');
+      display.append(colon);
+      continue;
+    }
+    const digit = document.createElement('span');
+    digit.className = 'segment-digit';
+    digit.setAttribute('aria-hidden', 'true');
+    const activeSegments = SEGMENT_MAP[character] ?? '';
+    for (const segmentName of SEGMENT_NAMES) {
+      const segment = document.createElement('i');
+      segment.className = `segment segment-${segmentName}${activeSegments.includes(segmentName) ? ' is-on' : ''}`;
+      digit.append(segment);
+    }
+    display.append(digit);
+  }
+  return display;
+}
 function update(next) { state = { ...state, ...next }; render(); animateBoardInteractions(); }
 function stopTimer() { clearInterval(timerId); timerId = undefined; }
 function cancelIntro() { clearTimeout(introTimer); introTimer = undefined; }
@@ -123,7 +157,7 @@ function finishGamePack() {
 }
 function refreshTime() {
   const time = app.querySelector('[data-time]');
-  if (time) time.textContent = formatTime(state.seconds);
+  if (time) time.replaceWith(createSegmentDisplay(formatTime(state.seconds), { time: true }));
 }
 function beginTimer() {
   if (timerId) return;
@@ -256,12 +290,24 @@ function createControlButton(label, icon, action, className = 'console-button', 
 }
 function render() {
   app.replaceChildren(); const shell = document.createElement('section'); shell.className = 'console-shell';
-  const readout = document.createElement('section'); readout.className = 'readout'; readout.innerHTML = `<div><strong>${state.completed ? 'Complete' : state.powered ? state.level?.name ?? (state.demo ? 'Demo' : 'Play') : 'Off'}</strong><span>Level</span></div><div><strong>${state.moves}</strong><span>Moves</span></div><div><strong data-time>${formatTime(state.seconds)}</strong><span>Time</span></div>`; shell.append(readout);
-  const title = document.createElement('header'); title.className = 'brand'; title.textContent = 'Lights Out'; shell.append(title);
-  const board = document.createElement('div'); board.className = 'board'; board.setAttribute('role', 'grid'); board.setAttribute('aria-label', state.completed ? 'Game pack complete' : !state.powered ? 'Free-play sandbox, power off' : state.introDigit !== null ? `Level ${state.introDigit}` : state.demo ? 'Game mechanics demonstration' : state.scrambling ? 'Bonus round scramble' : state.level ? `${state.level.name} game board` : 'Playground board');
+  const hasActiveReadout = Boolean(state.level || state.demo || state.playing || state.scrambling || state.completed);
+  const levelReadout = state.level ? String(levelNumber(state.level)) : '--';
+  const moveReadout = hasActiveReadout ? state.moves : '--';
+  const timeReadout = hasActiveReadout ? formatTime(state.seconds) : '--';
+  const readout = document.createElement('section'); readout.className = 'readout band';
+  [['Level', levelReadout, levelReadout === '--', false], ['Moves', moveReadout, !hasActiveReadout, false], ['Time', timeReadout, !hasActiveReadout, true]].forEach(([label, value, idle, time]) => {
+    const group = document.createElement('div');
+    group.append(createSegmentDisplay(value, { idle, time }));
+    const caption = document.createElement('span');
+    caption.textContent = label;
+    group.append(caption);
+    readout.append(group);
+  });
+  const title = document.createElement('header'); title.className = 'brand band'; title.textContent = 'Lights Out'; shell.append(title);
+  const board = document.createElement('div'); board.className = 'board band'; board.setAttribute('role', 'grid'); board.setAttribute('aria-label', state.completed ? 'Game pack complete' : !state.powered ? 'Free-play sandbox, power off' : state.introDigit !== null ? `Level ${state.introDigit}` : state.demo ? 'Game mechanics demonstration' : state.scrambling ? 'Bonus round scramble' : state.level ? `${state.level.name} game board` : 'Playground board');
   const visibleBoard = state.introDigit !== null ? digitBoard(state.introDigit) : state.board;
   visibleBoard.forEach((row, r) => row.forEach((on, c) => { const origin = state.winOrigin ?? { row: 2, column: 2 }; const distance = Math.abs(r - origin.row) + Math.abs(c - origin.column); const pressed = state.demoCell?.row === r && state.demoCell?.column === c; const hinted = state.hintCell?.row === r && state.hintCell?.column === c; const resetting = state.resettingCell?.row === r && state.resettingCell?.column === c; const activating = !state.won && state.activatingCells.includes(`${r}:${c}`); const cell = createButton('', () => tap(r, c), `light ${on ? 'is-on' : ''} ${activating ? 'is-activating' : ''} ${state.won ? 'is-winning' : ''} ${resetting ? 'is-resetting' : ''} ${pressed ? 'demo-press' : ''} ${hinted ? 'hint-pulse' : ''}`, state.completed || state.resetting || state.demo || state.scrambling || state.hinting || state.introDigit !== null); const release = () => { cell.classList.remove('is-pressing'); gsap.to(cell, { scale: 1, duration: 0.12, ease: 'power2.out' }); }; cell.addEventListener('pointerdown', () => { if (cell.disabled) return; cell.classList.add('is-pressing'); gsap.to(cell, { scale: 0.9, duration: 0.08, ease: 'power2.out' }); }); cell.addEventListener('pointerup', release); cell.addEventListener('pointercancel', release); cell.addEventListener('pointerleave', release); cell.style.setProperty('--wave-delay', `${distance * 85}ms`); cell.setAttribute('aria-label', `Row ${r + 1}, column ${c + 1}: ${on ? 'on' : 'off'}`); cell.setAttribute('aria-pressed', String(on)); board.append(cell); })); shell.append(board);
-  const controls = document.createElement('nav'); controls.className = 'controls'; controls.setAttribute('aria-label', 'Game controls');
+  const controls = document.createElement('nav'); controls.className = 'controls band'; controls.setAttribute('aria-label', 'Game controls');
   const startLabel = state.introDigit !== null || state.demo || state.scrambling || state.hinting ? 'Loading' : state.playing ? 'Pause' : 'Start';
   controls.append(
     createControlButton('Power', powerIcon, () => state.powered ? powerOff() : powerOn(), `console-button power ${state.powered ? '' : 'power-pulse'}`),
@@ -269,8 +315,7 @@ function render() {
     createControlButton('Reset', resetIcon, reset, 'console-button', state.completed || state.resetting || state.demo || state.scrambling || state.hinting || state.introDigit !== null),
     createControlButton('Levels', levelsIcon, () => update({ levelsOpen: !state.levelsOpen, activePack: null, packMessage: null }), 'console-button', state.completed || state.resetting || state.demo || state.scrambling || state.hinting || state.introDigit !== null)
   );
-  shell.append(controls);
-  if (state.won) { const win = document.createElement('p'); win.className = 'win-message'; win.textContent = state.level ? `Level clear in ${state.moves} moves.` : 'Board clear.'; shell.append(win); }
+  shell.append(readout, controls);
   if (state.completed) { const ending = document.createElement('p'); ending.className = 'win-message'; ending.textContent = `Classic 25 complete. Score: ${state.score}. New game packs coming soon.`; shell.append(ending); }
   if (state.levelsOpen) {
     const picker = document.createElement('section'); picker.className = 'level-picker';
